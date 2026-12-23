@@ -10,6 +10,7 @@
 
 #include "FhPro.h"
 #include "MatchEqDsp.h"
+#include "FhSmooth.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <functional>
 
@@ -164,14 +165,19 @@ namespace matchui
                 matcheq::Curve s;
                 matcheq::smooth (c, 1.0 / 6.0, s);
                 const float level = matcheq::referenceLevel (s);
-                juce::Path path;
+                std::vector<float> ys, scratch;
                 for (float x = plotL; x <= plotR + 0.01f; x += 3.0f)
                 {
                     const double hz = hzFor (x);
                     const float db = (matcheq::curveAt (s, hz) - level + 3.0f * (float) std::log2 (hz / 1000.0)) * 0.5f;
-                    const float y = juce::jlimit (plotT - 4.0f, plotB + 4.0f, yFor (db));
-                    if (x == plotL) path.startNewSubPath (x, y); else path.lineTo (x, y);
+                    ys.push_back (juce::jlimit (plotT - 4.0f, plotB + 4.0f, yFor (db)));
                 }
+                pb::smooth::gaussian (ys, 1.5f, scratch);
+                std::vector<juce::Point<float>> pts;
+                for (size_t i = 0; i < ys.size(); ++i)
+                    pts.push_back ({ plotL + 3.0f * (float) i, ys[i] });
+                juce::Path path;
+                pb::smooth::addCurve (path, pts);
                 return path;
             };
             if (curves.hasRef)
@@ -185,18 +191,17 @@ namespace matchui
             if (curves.hasOwn)
             {
                 g.setColour (ownC);
-                g.strokePath (spectrum (curves.own), juce::PathStrokeType (1.6f));
+                g.strokePath (spectrum (curves.own), juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
             }
 
             //--- Korrektur
             if (hasBoth)
             {
+                std::vector<juce::Point<float>> pts;
+                for (float x = plotL; x <= plotR + 0.01f; x += 4.0f)
+                    pts.push_back ({ x, juce::jlimit (plotT - 4.0f, plotB + 4.0f, yFor (matcheq::curveAt (curves.correction, hzFor (x)))) });
                 juce::Path corr;
-                for (float x = plotL; x <= plotR + 0.01f; x += 2.0f)
-                {
-                    const float y = juce::jlimit (plotT - 4.0f, plotB + 4.0f, yFor (matcheq::curveAt (curves.correction, hzFor (x))));
-                    if (x == plotL) corr.startNewSubPath (x, y); else corr.lineTo (x, y);
-                }
+                pb::smooth::addCurve (corr, pts);
                 juce::Path fill (corr);
                 fill.lineTo (plotR, zeroY);
                 fill.lineTo (plotL, zeroY);
